@@ -9,17 +9,18 @@ Copy `SKILL.md` and the `analyzer` directory into a target workspace.
 PowerShell:
 
 ```sh
-New-Item -ItemType Directory -Force .github/skills/performance-investigator, analyzer
-Copy-Item .\SKILL.md .github/skills/performance-investigator/SKILL.md
-Copy-Item .\analyzer\report-adapter.js analyzer/report-adapter.js
+New-Item -ItemType Directory -Force C:\path\to\target-workspace\.github\skills\performance-investigator, C:\path\to\target-workspace\analyzer
+Copy-Item C:\path\to\performance-investigator-skill\SKILL.md C:\path\to\target-workspace\.github\skills\performance-investigator\SKILL.md
+Copy-Item C:\path\to\performance-investigator-skill\analyzer\report-adapter.js C:\path\to\target-workspace\analyzer\report-adapter.js
 ```
 
 macOS/Linux:
 
 ```sh
-mkdir -p .github/skills/performance-investigator analyzer
-cp SKILL.md .github/skills/performance-investigator/SKILL.md
-cp analyzer/report-adapter.js analyzer/report-adapter.js
+mkdir -p /path/to/target-workspace/.github/skills/performance-investigator
+mkdir -p /path/to/target-workspace/analyzer
+cp /path/to/performance-investigator-skill/SKILL.md /path/to/target-workspace/.github/skills/performance-investigator/SKILL.md
+cp /path/to/performance-investigator-skill/analyzer/report-adapter.js /path/to/target-workspace/analyzer/report-adapter.js
 ```
 
 ## Claude Code
@@ -27,17 +28,18 @@ cp analyzer/report-adapter.js analyzer/report-adapter.js
 PowerShell:
 
 ```sh
-New-Item -ItemType Directory -Force .claude/skills/performance-investigator, analyzer
-Copy-Item .\SKILL.md .claude/skills/performance-investigator/SKILL.md
-Copy-Item .\analyzer\report-adapter.js analyzer/report-adapter.js
+New-Item -ItemType Directory -Force C:\path\to\target-workspace\.claude\skills\performance-investigator, C:\path\to\target-workspace\analyzer
+Copy-Item C:\path\to\performance-investigator-skill\SKILL.md C:\path\to\target-workspace\.claude\skills\performance-investigator\SKILL.md
+Copy-Item C:\path\to\performance-investigator-skill\analyzer\report-adapter.js C:\path\to\target-workspace\analyzer\report-adapter.js
 ```
 
 macOS/Linux:
 
 ```sh
-mkdir -p .claude/skills/performance-investigator analyzer
-cp SKILL.md .claude/skills/performance-investigator/SKILL.md
-cp analyzer/report-adapter.js analyzer/report-adapter.js
+mkdir -p /path/to/target-workspace/.claude/skills/performance-investigator
+mkdir -p /path/to/target-workspace/analyzer
+cp /path/to/performance-investigator-skill/SKILL.md /path/to/target-workspace/.claude/skills/performance-investigator/SKILL.md
+cp /path/to/performance-investigator-skill/analyzer/report-adapter.js /path/to/target-workspace/analyzer/report-adapter.js
 ```
 
 ## Analyze
