@@ -1,0 +1,16 @@
+{
+  "name": "performance-investigator-skill",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Standalone Performance Investigator skill and local Chrome trace analyzer.",
+  "bin": {
+    "performance-investigator-analyze": "./analyzer/report-adapter.js"
+  },
+  "files": [
+    "SKILL.md",
+    "README.md",
+    "AI-INTEGRATION.md",
+    "THIRD_PARTY_NOTICES.md",
+    "analyzer/"
+  ]
+}

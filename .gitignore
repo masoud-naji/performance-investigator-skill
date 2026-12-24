@@ -1,0 +1,4 @@
+*.trace.json
+*.trace.json.gz
+*.heapsnapshot
+report.json
