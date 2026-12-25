@@ -1,0 +1,14 @@
+{
+  "name": "performance-investigator-marketplace",
+  "description": "Local-first Chrome performance trace analysis.",
+  "owner": {
+    "name": "Masoud Naji"
+  },
+  "plugins": [
+    {
+      "name": "performance-investigator",
+      "source": "./",
+      "description": "Capture and analyze Chrome performance traces with explicit runtime limits."
+    }
+  ]
+}

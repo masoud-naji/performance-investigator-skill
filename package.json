@@ -3,10 +3,13 @@
   "version": "1.0.0",
   "type": "module",
   "description": "Standalone Performance Investigator skill and local Chrome trace analyzer.",
+  "license": "MIT",
   "bin": {
     "performance-investigator-analyze": "./analyzer/report-adapter.js"
   },
   "files": [
+    ".claude-plugin/",
+    "LICENSE",
     "SKILL.md",
     "README.md",
     "AI-INTEGRATION.md",

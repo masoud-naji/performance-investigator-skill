@@ -1,0 +1,20 @@
+{
+  "name": "performance-investigator",
+  "displayName": "Performance Investigator",
+  "version": "1.0.0",
+  "description": "Evidence-based Chrome performance trace analysis with a bundled local analyzer.",
+  "license": "MIT",
+  "author": {
+    "name": "Masoud Naji"
+  },
+  "repository": "https://github.com/masoud-naji/performance-investigator-skill",
+  "homepage": "https://github.com/masoud-naji/performance-investigator-skill",
+  "keywords": [
+    "performance",
+    "chrome",
+    "trace-analysis"
+  ],
+  "skills": [
+    "./"
+  ]
+}

@@ -2,6 +2,19 @@
 
 A standalone, local-first skill for Chrome trace capture and deterministic report analysis.
 
+## Claude on the web
+
+1. Open [Claude Plugins](https://claude.ai/customize/plugins).
+2. Select **Add → Add marketplace** and enter `masoud-naji/performance-investigator-skill`.
+3. Install **Performance Investigator** from the marketplace.
+4. In a regular Chat, select the skill from the **+** menu or try `/performance-investigator:performance-investigator`, then attach a Chrome trace and ask:
+
+   ```text
+   Analyze the attached Chrome trace with Performance Investigator. Use only data you can actually read, state whether the bundled analyzer ran, and report missing-data limits.
+   ```
+
+The plugin supports skills in Claude.ai Chat, but Chat does not automatically provide local Node.js, Chromium, or the plugin's files as an executable filesystem. The skill checks for those capabilities and reports when live capture or deterministic analyzer execution is unavailable. For deterministic results, run the bundled analyzer locally and attach its sanitized report. Live Quick Scan is attempted only if the current Claude surface explicitly supplies Chromium and network access.
+
 ## Copilot
 
 Copy `SKILL.md` and the `analyzer` directory into a target workspace.

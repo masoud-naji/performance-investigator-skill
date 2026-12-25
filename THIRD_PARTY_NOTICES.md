@@ -18,8 +18,6 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 
 Source: https://github.com/ChromeDevTools/chrome-devtools-mcp
 
-## Application dependencies
+## Project licensing
 
-The production and development dependency set includes MIT-licensed packages such as React, React DOM, Vite, TypeScript, Vitest, Testing Library, Tailwind CSS, Lucide, clsx, and tailwind-merge. Package manifests and lockfiles in this repository document versions and package license metadata.
-
-Users distributing binaries should retain the applicable upstream copyright and license notices from installed dependency packages.
+Original Performance Investigator skill and analyzer code are licensed under the MIT License in `LICENSE`. The Chrome DevTools MCP notice above applies only to that upstream project and does not replace the MIT license.
