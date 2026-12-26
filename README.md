@@ -1,79 +1,104 @@
 # Performance Investigator Skill
 
-A standalone, local-first skill for Chrome trace capture and deterministic report analysis.
+A standalone, local-first skill for investigating web page performance. It analyzes Chrome performance traces, exported Performance Investigator reports, or a live URL, and reports metrics, findings, evidence, severity, source attribution and fixes. A bundled deterministic analyzer does the work, so results are reproducible and the model reads a compact summary instead of a raw trace.
 
-## Claude on the web
+No API keys, paid services, servers or npm dependencies. Node.js 18+ for analysis (tested on 22); Node.js 22+ and a local Chrome/Chromium for live capture.
 
-1. Open [Claude Plugins](https://claude.ai/customize/plugins).
-2. Select **Add → Add marketplace** and enter `masoud-naji/performance-investigator-skill`.
-3. Install **Performance Investigator** from the marketplace.
-4. In a regular Chat, select the skill from the **+** menu or try `/performance-investigator:performance-investigator`, then attach a Chrome trace and ask:
+## Modes
 
-   ```text
-   Analyze the attached Chrome trace with Performance Investigator. Use only data you can actually read, state whether the bundled analyzer ran, and report missing-data limits.
-   ```
+| Mode | Output | Live capture |
+|---|---|---|
+| `quick` | Metrics + top 3 findings, one fix each (~1 KB) | 1 cold run |
+| `standard` (default) | All ranked findings with evidence, likely causes, top CPU frames, 3 fixes (~3–5 KB) | 1 cold run |
+| `deep` | Every detected issue, full evidence, 10 CPU frames, timing markers, network detail, memory, trace features | 3 cold runs, medians, per-finding recurrence |
 
-The plugin supports skills in Claude.ai Chat, but Chat does not automatically provide local Node.js, Chromium, or the plugin's files as an executable filesystem. The skill checks for those capabilities and reports when live capture or deterministic analyzer execution is unavailable. For deterministic results, run the bundled analyzer locally and attach its sanitized report. Live Quick Scan is attempted only if the current Claude surface explicitly supplies Chromium and network access.
+## Install
 
-## Copilot
-
-Copy `SKILL.md` and the `analyzer` directory into a target workspace.
-
-PowerShell:
-
-```sh
-New-Item -ItemType Directory -Force C:\path\to\target-workspace\.github\skills\performance-investigator, C:\path\to\target-workspace\analyzer
-Copy-Item C:\path\to\performance-investigator-skill\SKILL.md C:\path\to\target-workspace\.github\skills\performance-investigator\SKILL.md
-Copy-Item C:\path\to\performance-investigator-skill\analyzer\report-adapter.js C:\path\to\target-workspace\analyzer\report-adapter.js
-```
-
-macOS/Linux:
-
-```sh
-mkdir -p /path/to/target-workspace/.github/skills/performance-investigator
-mkdir -p /path/to/target-workspace/analyzer
-cp /path/to/performance-investigator-skill/SKILL.md /path/to/target-workspace/.github/skills/performance-investigator/SKILL.md
-cp /path/to/performance-investigator-skill/analyzer/report-adapter.js /path/to/target-workspace/analyzer/report-adapter.js
-```
-
-## Claude Code
-
-PowerShell:
-
-```sh
-New-Item -ItemType Directory -Force C:\path\to\target-workspace\.claude\skills\performance-investigator, C:\path\to\target-workspace\analyzer
-Copy-Item C:\path\to\performance-investigator-skill\SKILL.md C:\path\to\target-workspace\.claude\skills\performance-investigator\SKILL.md
-Copy-Item C:\path\to\performance-investigator-skill\analyzer\report-adapter.js C:\path\to\target-workspace\analyzer\report-adapter.js
-```
-
-macOS/Linux:
-
-```sh
-mkdir -p /path/to/target-workspace/.claude/skills/performance-investigator
-mkdir -p /path/to/target-workspace/analyzer
-cp /path/to/performance-investigator-skill/SKILL.md /path/to/target-workspace/.claude/skills/performance-investigator/SKILL.md
-cp /path/to/performance-investigator-skill/analyzer/report-adapter.js /path/to/target-workspace/analyzer/report-adapter.js
-```
-
-## Analyze
-
-```sh
-node ./analyzer/report-adapter.js trace.json --out report.json
-```
-
-Sample invocation:
+### Claude Code (plugin marketplace from GitHub)
 
 ```text
-Capture a performance trace for https://example.com and analyze it locally.
-Save the raw trace as trace.json, run the bundled analyzer, and summarize only the evidence and missing-data limits.
+/plugin marketplace add masoud-naji/performance-investigator-skill
+/plugin install performance-investigator@performance-investigator-marketplace
 ```
 
-JSON and `.json.gz` traces are supported. The output is sanitized compact evidence plus an optional importable report.
+Or from a shell:
+
+```sh
+claude plugin marketplace add masoud-naji/performance-investigator-skill
+claude plugin install performance-investigator@performance-investigator-marketplace
+```
+
+Then ask, for example: `Run a quick performance check of http://localhost:3000` or `Deep-analyze ./trace.json.gz`.
+
+### Claude Code (single project, no plugin)
+
+Copy the whole folder so the analyzer stays next to `SKILL.md`:
+
+```sh
+git clone https://github.com/masoud-naji/performance-investigator-skill .claude/skills/performance-investigator
+```
+
+### Claude on the web and desktop (Chat)
+
+1. Open [Claude → Customize → Plugins](https://claude.ai/customize/plugins), select **Add → Add marketplace**, enter `masoud-naji/performance-investigator-skill`, and install **Performance Investigator**.
+2. In a chat, attach a trace or an exported report and ask for a quick, standard or deep analysis.
+
+What happens depends on the tools that chat has. The skill checks and tells you which path it used:
+- With code execution and Node.js available, it runs the bundled analyzer.
+- Without code execution, it reads an exported report directly, or does a clearly labeled partial manual review of a trace that is fully readable. Truncated or very large traces are refused rather than guessed at.
+- Live URLs need a browser tool. Without one, the skill says live investigation is unavailable.
+
+### GitHub Copilot (VS Code agent skills)
+
+Copilot discovers skills in `.github/skills/<name>/SKILL.md`. Copy the whole folder:
+
+```sh
+git clone https://github.com/masoud-naji/performance-investigator-skill .github/skills/performance-investigator
+```
+
+PowerShell:
+
+```powershell
+git clone https://github.com/masoud-naji/performance-investigator-skill .github\skills\performance-investigator
+```
+
+Agent skills must be enabled in your Copilot settings. These instructions follow Copilot's documented skill layout but were not tested with Copilot for this release.
+
+## Command line
+
+```sh
+node analyzer/investigate.js trace.json.gz --mode quick
+node analyzer/investigate.js run1.json run2.json run3.json --mode deep
+node analyzer/investigate.js exported-report.json --mode standard
+node analyzer/investigate.js --url https://example.com --mode deep --keep-trace ./traces
+node analyzer/investigate.js trace.json --out report.json --format json
+node analyzer/capture.js https://example.com --out page.trace.json
+```
+
+`report-adapter.js` is the underlying analyzer with its original CLI and output, kept for compatibility.
+
+Live capture starts Chrome headless with a fresh temporary profile, disables the cache, records one page load, and deletes the profile afterwards. Use `--chrome <path>` or `CHROME_PATH` if Chrome is not found.
+
+For hosts that offer a browser but cannot record traces (for example Claude in Chrome), the skill runs `references/browser-metrics.js` in the page and labels the result as Performance API data, not a trace.
+
+## Limits
+
+- Lab data from your machine. It is not field (CrUX) data, and INP is not measured.
+- Findings are only as complete as the trace: no CPU profile means no function-level attribution, and no reload means no load, FCP or LCP. The output lists what is missing.
+- Imported reports are presented as exported. They are not re-derived from raw events.
+- Heap growth alone is not reported as a leak.
 
 ## Privacy
 
-Raw traces and heap snapshots stay local. The analyzer redacts sensitive URL parameters in report text. Review exports before sharing.
+Raw traces and heap snapshots stay local. Sensitive URL parameters (tokens, keys, session IDs) and URL credentials are redacted in every output and exported report. Review reports before sharing.
+
+## Development
+
+```sh
+npm test            # fixture tests
+npm run test:live   # also captures the fixture site with local Chrome
+```
 
 ## License
 
-See `THIRD_PARTY_NOTICES.md`. The Chrome DevTools MCP package declares BSD-3-Clause upstream licensing.
+MIT; see `LICENSE`. Third-party notices are in `THIRD_PARTY_NOTICES.md`.

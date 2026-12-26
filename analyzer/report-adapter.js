@@ -2,6 +2,8 @@
 import { readFile as et, writeFile as tt } from "node:fs/promises";
 import { resolve as Ae, basename as nt } from "node:path";
 import { gunzipSync as st } from "node:zlib";
+import { pathToFileURL as Vt } from "node:url";
+import { realpathSync as Ht } from "node:fs";
 function ot(r, s) {
   var T, M, C, P, I, E, _, W, G, y, x, A, O, F, z, j, q, B, Y;
   let i = [];
@@ -243,7 +245,7 @@ function it(r, s, i, l, d, c) {
     }
     const q = [
       `Main-thread task on PID ${u.pid} / TID ${u.tid} (started at ${(u.ts / 1e3).toFixed(1)}ms) ran continuously for ${M}ms, exceeding the 50ms Long Task threshold by ${P}ms.`,
-      `Timing scope: ${I} â€” ${E}.`
+      `Timing scope: ${I} — ${E}.`
     ];
     W && q.push("Task includes V8 profiler startup / initialization activity."), y && x ? q.push(
       `Top execution slice recorded in function '${y}' at ${x}${A ? `:${A}` : ""}.`
@@ -1155,11 +1157,11 @@ function _t(r, s = {}) {
     } catch {
       return $.url === D;
     }
-  }) || null), !a && b && (a = e.find(($) => $.frameId === b) || null), a || (a = e.find(($) => $.isMainFrame) || null), a || (a = e[0]));
+  }) || null), !a && b && (a = e.find(($) => $.frameId === b && $.url) || e.find(($) => $.frameId === b) || null), a || (a = e.find(($) => $.isMainFrame && $.url) || e.find(($) => $.isMainFrame) || null), a || (a = e[0]));
   const n = a ? a.ts : null, u = a ? a.frameId : null, o = a ? a.navigationId : null;
   let v = null;
   if (a) {
-    const $ = [], U = e.filter((N) => N.ts > a.ts && N.frameId === u).reduce((N, L) => Math.min(N, L.ts), 1 / 0);
+    const $ = [], U = e.filter((N) => N.ts > a.ts && N.frameId === u && N.url).reduce((N, L) => Math.min(N, L.ts), 1 / 0);
     for (const N of h)
       if (!(f !== void 0 && N.pid !== f) && N.name === "loadEventEnd" && N.ts > a.ts && N.ts < U) {
         const L = ((ye = (ge = N.args) == null ? void 0 : ge.data) == null ? void 0 : ye.frame) ?? ((ve = N.args) == null ? void 0 : ve.frame) ?? null, K = ((we = (Se = N.args) == null ? void 0 : Se.data) == null ? void 0 : we.navigationId) ?? ((be = N.args) == null ? void 0 : be.navigationId) ?? null, Je = !!((Me = (Te = N.args) == null ? void 0 : Te.data) != null && Me.isLoadingMainFrame || (Ce = (ke = N.args) == null ? void 0 : ke.data) != null && Ce.isMainFrame || u && L && String(L) === String(u) || b && L && String(L) === String(b));
@@ -1195,7 +1197,7 @@ function _t(r, s = {}) {
   } : null;
   let C = null, P = "firstContentfulPaint", I = null, E = null, _ = null, W = null, G = null;
   if (n !== null) {
-    const $ = e.filter((U) => U.ts > n && U.frameId === u).reduce((U, N) => Math.min(U, N.ts), 1 / 0);
+    const $ = e.filter((U) => U.ts > n && U.frameId === u && U.url).reduce((U, N) => Math.min(U, N.ts), 1 / 0);
     for (const U of h) {
       if (f !== void 0 && U.pid !== f || U.ts >= $) continue;
       const N = ((Ie = ($e = U.args) == null ? void 0 : $e.data) == null ? void 0 : Ie.frame) ?? ((Ee = U.args) == null ? void 0 : Ee.frame) ?? null, L = ((Re = (Ne = U.args) == null ? void 0 : Ne.data) == null ? void 0 : Re.navigationId) ?? ((De = U.args) == null ? void 0 : De.navigationId) ?? null;
@@ -1459,7 +1461,7 @@ function Wt(r) {
     }))
   };
 }
-const Ge = "Usage: npm run analyze:trace -- <trace.json|trace.json.gz> [--out <report.json>] [--scenario page-load|user-interaction] [--target-url <url>]";
+const Ge = "Usage: node analyzer/report-adapter.js <trace.json|trace.json.gz> [--out <report.json>] [--scenario page-load|user-interaction] [--target-url <url>]";
 function Bt(r) {
   let s, i, l, d = "page-load";
   for (let c = 0; c < r.length; c += 1) {
@@ -1522,7 +1524,15 @@ async function Gt() {
     )
   );
 }
-Gt().catch((r) => {
+function Jt() {
+  try {
+    return !!process.argv[1] && import.meta.url === Vt(Ht(process.argv[1])).href;
+  } catch {
+    return !1;
+  }
+}
+Jt() && Gt().catch((r) => {
   const s = r instanceof Error ? r.message : String(r);
   console.error(`Report analysis failed: ${s}`), process.exitCode = 1;
 });
+export { _t as analyzeTrace, Xe as sanitizeReport, zt as serializeReport, Wt as summarizeReport, Lt as REPORT_SCHEMA_VERSION };

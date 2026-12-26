@@ -8,7 +8,8 @@
     {
       "name": "performance-investigator",
       "source": "./",
-      "description": "Capture and analyze Chrome performance traces with explicit runtime limits."
+      "version": "1.1.0",
+      "description": "Investigate web performance from Chrome traces, exported reports, or live URLs with Quick, Standard and Deep modes."
     }
   ]
 }

@@ -1,8 +1,8 @@
 {
   "name": "performance-investigator",
   "displayName": "Performance Investigator",
-  "version": "1.0.0",
-  "description": "Evidence-based Chrome performance trace analysis with a bundled local analyzer.",
+  "version": "1.1.0",
+  "description": "Evidence-based web performance investigation from Chrome traces, exported reports, or live URLs, with Quick, Standard and Deep modes and a bundled deterministic analyzer.",
   "license": "MIT",
   "author": {
     "name": "Masoud Naji"
@@ -12,7 +12,10 @@
   "keywords": [
     "performance",
     "chrome",
-    "trace-analysis"
+    "trace-analysis",
+    "core-web-vitals",
+    "lcp",
+    "cls"
   ],
   "skills": [
     "./"

@@ -1,4 +1,7 @@
 *.trace.json
 *.trace.json.gz
+!test/fixtures/*.trace.json.gz
 *.heapsnapshot
 report.json
+*.report.json
+node_modules/
