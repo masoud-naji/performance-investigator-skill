@@ -1,0 +1,77 @@
+<!doctype html>
+<!-- Performance Investigator visual report template (v1.2.1). Put the JSON (as the content of the script tag with id "pi-data") from the browser
+     scan (format "data") or from `investigate.js --html`. Renders only values present in the data; no network access. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Performance Investigator report</title>
+<style>
+:root{--p:#6d28d9;--p2:#8b5cf6;--p3:#ede9fe;--bg:#faf7ff;--card:#fff;--ink:#1e1b4b;--mute:#6b6b85;--line:#e9e3fb;--good:#15803d;--ni:#b45309;--poor:#b91c1c}
+@media (prefers-color-scheme:dark){:root{--p3:#2e1f5e;--bg:#140f24;--card:#1d1633;--ink:#ece8ff;--mute:#a59fc4;--line:#352a5c;--good:#4ade80;--ni:#fbbf24;--poor:#f87171}}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
+main{max-width:980px;margin:0 auto;padding:20px}header{background:linear-gradient(120deg,var(--p),var(--p2));color:#fff;border-radius:14px;padding:16px 20px}
+header h1{margin:0;font-size:19px}header p{margin:4px 0 0;opacity:.9;font-size:12.5px;word-break:break-all}
+h2{font-size:15px;margin:22px 0 10px;color:var(--p2)}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}.card .k{font-size:12px;color:var(--mute)}
+.card .v{font-size:22px;font-weight:650;margin:2px 0}.pill{display:inline-block;border-radius:99px;padding:1px 8px;font-size:11.5px;font-weight:600;background:var(--p3);color:var(--ink);margin:2px 4px 2px 0}
+.good{color:var(--good)}.ni{color:var(--ni)}.poor{color:var(--poor)}.r-good{border-top:3px solid var(--good)}.r-ni{border-top:3px solid var(--ni)}.r-poor{border-top:3px solid var(--poor)}
+.High{background:#fee2e2;color:#991b1b}.Critical{background:#fecaca;color:#7f1d1d}.Medium{background:#fef3c7;color:#92400e}.Low{background:#e0f2fe;color:#075985}
+.f{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--p);border-radius:10px;padding:10px 14px;margin-bottom:10px}.f h3{margin:0 0 4px;font-size:14.5px}
+.f p{margin:4px 0}.lbl{color:var(--mute);font-size:12px;font-weight:600;margin-right:4px}.na{color:var(--mute);font-style:italic}
+svg text{fill:var(--ink);font-size:11px}svg .ax{fill:var(--mute)}ul{margin:4px 0;padding-left:20px}footer{margin:26px 0 6px;text-align:center;color:var(--mute);font-size:12.5px}
+footer a{color:var(--p2)}table{border-collapse:collapse;width:100%;background:var(--card);border-radius:10px;overflow:hidden}td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;font-size:12.5px}
+</style></head><body><main id="app"></main>
+<script id="pi-data" type="application/json">__PI_DATA__</script>
+<script>
+(() => {
+  const D = JSON.parse(document.getElementById("pi-data").textContent), app = document.getElementById("app");
+  const NS = "http://www.w3.org/2000/svg", RATING = { good: "Good", ni: "Needs improvement", poor: "Poor" };
+  const h = (t, a = {}, ...kids) => { const e = document.createElement(t); for (const [k, v] of Object.entries(a)) k === "class" ? (e.className = v) : e.setAttribute(k, v); for (const c of kids.flat()) if (c != null) e.append(c instanceof Node ? c : String(c)); return e; };
+  const s = (t, a = {}, text) => { const e = document.createElementNS(NS, t); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); if (text != null) e.textContent = text; return e; };
+  const fmt = (v, u) => v == null ? "n/a" : u === "ms" ? (v >= 1000 ? `${(v / 1000).toFixed(2)} s` : `${Math.round(v)} ms`) : u === "B" ? (v >= 1048576 ? `${(v / 1048576).toFixed(1)} MB` : v >= 1024 ? `${Math.round(v / 1024)} KB` : `${v} B`) : u === "cls" ? Number(v).toFixed(3) : String(v);
+  const mode = D.mode || "quick", deepish = mode !== "quick", deep = mode === "deep";
+  const section = (title, body) => app.append(h("h2", {}, title), body);
+  const na = (why) => h("p", { class: "na" }, `Not available: ${why}`);
+  // Horizontal bar chart. rows: [{label, value, color?, extra?}], unit for formatting.
+  const bars = (rows, unit, max) => {
+    const W = 900, rowH = 24, left = 230, svg = s("svg", { viewBox: `0 0 ${W} ${rows.length * rowH + 6}`, width: "100%", role: "img" });
+    max = max || Math.max(1, ...rows.map((r) => r.value));
+    rows.forEach((r, i) => {
+      const y = i * rowH + 4, w = Math.max(2, (r.value / max) * (W - left - 230));
+      svg.append(s("text", { x: 0, y: y + 14 }, r.label.length > 34 ? r.label.slice(0, 33) + "…" : r.label), s("rect", { x: left, y, width: w, height: rowH - 8, rx: 4, fill: r.color || "var(--p2)" }), s("text", { x: left + w + 6, y: y + 14, class: "ax" }, fmt(r.value, unit) + (r.extra ? ` · ${r.extra}` : "")));
+    });
+    return h("div", { class: "card" }, svg);
+  };
+
+  app.append(h("header", {}, h("h1", {}, `⚡ Performance Investigator — ${mode[0].toUpperCase() + mode.slice(1)}`), h("p", {}, [D.url, D.source, D.tool].filter(Boolean).join(" · "))));
+
+  section("Performance overview", h("div", { class: "grid" }, (D.metrics || []).map((m) => h("div", { class: `card${m.r ? ` r-${m.r}` : ""}` }, h("div", { class: "k" }, m.label), h("div", { class: "v" }, m.note === "unsupported" ? "n/a" : fmt(m.v, m.u)), h("div", { class: m.r || "na" }, m.note ? (m.note === "unsupported" ? "Unsupported" : m.note) : m.r ? RATING[m.r] : "—")))));
+
+  const sev = D.severity || {}, total = Object.values(sev).reduce((a, b) => a + b, 0);
+  if (deepish) {
+    const COLORS = { Critical: "#7f1d1d", High: "#dc2626", Medium: "#d97706", Low: "#0284c7" };
+    section("Issue severity distribution", total ? bars(Object.entries(sev).filter(([, n]) => n).map(([k, n]) => ({ label: k, value: n, color: COLORS[k] })), "n") : h("p", {}, "No issues crossed the thresholds."));
+    if (D.resources) section("Resource breakdown", D.resources.length ? bars(D.resources.map((r) => ({ label: `${r.type} (${r.count})`, value: r.bytes, extra: r.hidden ? `${r.hidden} hidden size` : "" })), "B") : na("no size-visible resources"));
+    else section("Resource breakdown", na("this source has no per-request data"));
+    if (D.api) section("API response times", D.api.length ? bars(D.api.map((a) => ({ label: a.name, value: a.ms, color: a.ms >= 1000 ? "#dc2626" : "var(--p2)", extra: a.wait == null ? "server wait hidden" : `server wait ${fmt(a.wait, "ms")}` })), "ms") : h("p", {}, "No API (fetch/XHR) requests recorded."));
+    else section("API response times", na("this source has no per-request data"));
+  }
+  if (deep) {
+    if (D.waterfall && D.waterfall.length) {
+      const W = 900, rowH = 18, left = 230, end = Math.max(...D.waterfall.map((r) => r.end)), svg = s("svg", { viewBox: `0 0 ${W} ${D.waterfall.length * rowH + 22}`, width: "100%", role: "img" });
+      D.waterfall.forEach((r, i) => { const y = i * rowH + 4, x = left + (r.start / end) * (W - left - 20); svg.append(s("text", { x: 0, y: y + 12 }, `${r.type} ${r.name}`.slice(0, 36)), s("rect", { x, y, width: Math.max(2, ((r.end - r.start) / end) * (W - left - 20)), height: rowH - 6, rx: 3, fill: r.type === "API" ? "#d97706" : "var(--p2)" })); });
+      svg.append(s("text", { x: W - 80, y: D.waterfall.length * rowH + 18, class: "ax" }, fmt(end, "ms")));
+      section("Network waterfall", h("div", { class: "card" }, svg));
+    } else section("Network waterfall", na(D.waterfall ? "no requests" : "this source has no per-request timing"));
+    section(D.cpuLabel || "CPU", D.cpu && D.cpu.length ? bars(D.cpu.map((c) => ({ label: c.name, value: c.ms, extra: c.party || "" })), "ms") : na("no CPU profile or script timing in this source"));
+    section("Memory", D.memory && D.memory.length ? bars(D.memory.map((m) => ({ label: m.label, value: m.bytes })), "B") : na("no memory samples in this source"));
+    if (D.runs && D.runs.length > 1) {
+      const keys = Object.keys(D.runs[0]).filter((k) => k !== "label");
+      section("Run comparison", h("table", {}, h("tr", {}, h("th", {}, "Run"), keys.map((k) => h("th", {}, k))), D.runs.map((r) => h("tr", {}, h("td", {}, r.label), keys.map((k) => h("td", {}, fmt(r[k], k === "cls" ? "cls" : "ms")))))));
+    }
+  }
+
+  const F = D.findings || [];
+  section(mode === "quick" ? "Top findings" : "Findings", F.length ? h("div", {}, F.map((f, i) => h("div", { class: "f" }, h("h3", {}, `${i + 1}. ${f.title}`), h("div", {}, h("span", { class: `pill ${f.sev}` }, f.sev), (f.tags || []).map((t) => h("span", { class: "pill" }, t))), f.evidence ? h("p", {}, h("span", { class: "lbl" }, "Evidence"), f.evidence) : null, f.cause ? h("p", {}, h("span", { class: "lbl" }, "Likely cause · Suspected"), f.cause) : null, f.fix ? h("p", {}, h("span", { class: "lbl" }, "Fix"), f.fix) : null))) : h("p", {}, "No issues crossed the thresholds."));
+  if (D.limitations && D.limitations.length) section("Limitations", h("ul", {}, D.limitations.map((l) => h("li", {}, l))));
+  app.append(h("footer", {}, "Powered by Poonel — ", h("a", { href: "https://www.poonel.app", target: "_blank", rel: "noopener" }, "www.poonel.app")));
+})();
+</script></body></html>

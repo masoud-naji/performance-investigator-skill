@@ -32,6 +32,12 @@ Then ask, for example: `Run a quick performance check of http://localhost:3000` 
 
 Reports from every path share one layout: performance overview with ratings, performance signals, issues breakdown, tagged findings (evidence, suspected cause, fix), limitations.
 
+### Visual reports
+
+When the host can show them, the skill also produces a visual report without being asked: in Claude Code via `investigate.js --html pi-report.html`, in Claude Chat as an HTML artifact built from `references/report.html` and the browser scan's `"data"` output. Quick shows metric cards, ratings and the top 3 findings; Standard adds resource, API response-time and severity charts; Deep adds the network waterfall, CPU/script-time and memory charts and run comparison. Charts use only measured data; a chart the source cannot support shows "Not available". Without a visual capability, the Markdown report is the fallback.
+
+For deeper or more accurate analysis (CPU profiles, interactions, recorded traces), use the Performance Investigator Chrome extension and attach its exported report. The skill reads such reports; it does not detect or control the extension.
+
 ### Claude Code (single project, no plugin)
 
 Copy the whole folder so the analyzer stays next to `SKILL.md`:
@@ -74,6 +80,7 @@ node analyzer/investigate.js run1.json run2.json run3.json --mode deep
 node analyzer/investigate.js exported-report.json --mode standard
 node analyzer/investigate.js --url https://example.com --mode deep --keep-trace ./traces
 node analyzer/investigate.js trace.json --out report.json --format json
+node analyzer/investigate.js trace.json.gz --mode deep --html pi-report.html
 node analyzer/capture.js https://example.com --out page.trace.json
 ```
 

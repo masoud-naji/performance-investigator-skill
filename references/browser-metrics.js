@@ -1,9 +1,10 @@
-// Performance Investigator 1.2.0 browser scan. Run as ONE expression (prefix `await ` where the tool needs it) in the
+// Performance Investigator 1.2.1 browser scan. Run as ONE expression (prefix `await ` where the tool needs it) in the
 // tab the skill opened on the target URL. Reads only this page's Performance API buffers: no network calls, no page
 // changes, no cookies or storage. Returns the Markdown report as an array of lines (each < 1000 chars; join with "\n").
-// Args: mode "quick"|"standard"|"deep"; names=false omits resource names. Waits for load + 1 s, max ~12 s.
-(async (mode = "quick", names = true) => {
-  const V = "1.2.0", t0 = performance.now(), sleep = (t) => new Promise((r) => setTimeout(r, Math.max(0, t)));
+// Args: mode "quick"|"standard"|"deep"; names=false omits resource names; format "md" (lines) or "data" (chart-ready
+// object for references/report.html). Waits for load + 1 s, max ~12 s.
+(async (mode = "quick", names = true, format = "md") => {
+  const V = "1.2.1", t0 = performance.now(), sleep = (t) => new Promise((r) => setTimeout(r, Math.max(0, t)));
   if (document.readyState !== "complete") await Promise.race([new Promise((r) => addEventListener("load", r, { once: true })), sleep(10000)]);
   const nav = performance.getEntriesByType("navigation")[0] || null;
   if (nav && nav.loadEventStart) await sleep(Math.min(nav.loadEventStart + 1000 - performance.now(), 11500 - (performance.now() - t0)));
@@ -130,6 +131,51 @@
   F.sort((a, b) => RANK[a.sev] - RANK[b.sev] || b.w - a.w);
   const limit = mode === "quick" ? 3 : mode === "standard" ? 8 : Infinity;
 
+  const cats = {}; for (const f of F) (cats[f.cat] ||= { High: 0, Medium: 0, Low: 0 })[f.sev]++;
+  const tally = (s) => F.filter((f) => f.sev === s).length;
+  const lim = ["Single navigation in this browser: lab data, not field (CrUX) data; extensions, warm cache and device load may apply. INP not measured."];
+  if (hidden) lim.push("The tab was hidden during load (background tab): paint, layout-shift and frame metrics are unreliable and were not rated. Rerun in a foreground tab.");
+  if (hiddenSz) lim.push(`${hiddenSz} cross-origin response${hiddenSz === 1 ? "" : "s"} hide${hiddenSz === 1 ? "s" : ""} size and server timing (no Timing-Allow-Origin).`);
+  if (!names) lim.push("Resource names omitted on request.");
+  const miss = [lcpE === null && "LCP", lsE === null && "CLS", ltE === null && "long tasks", loafE === null && "long animation frames", heap === null && "JS heap", !rbSupported && "render-blocking status"].filter(Boolean);
+  if (miss.length) lim.push(`Not supported by this browser: ${miss.join(", ")}.`);
+  lim.push("No CPU profile: attribution is limited to script URLs. Heap size alone is not evidence of a leak.");
+  const round = (v) => (typeof v === "number" ? Math.round(v * 10) / 10 : v);
+  const run = { ttfb, fcp, lcp, cls, tbt, longest, requests: res.length, warm };
+  if (format === "data") {
+    // Chart-ready values for references/report.html; only measured values, nulls stay null. Strings stay short.
+    const frame = (r) => (hidden ? null : r);
+    const metric = (label, v, u, r, note) => ({ label, v: u === "cls" || v == null ? v : round(v), u, r: r ?? null, ...(note ? { note } : {}) });
+    const typeList = Object.entries(by).sort((a, b) => b[1].size - a[1].size);
+    const d = {
+      tool: `performance-investigator browser scan ${V}`, mode, source: "browser Performance API, current tab (not a trace)", url: location.origin + location.pathname,
+      metrics: [
+        metric("TTFB", ttfb, "ms", rate("ttfb", ttfb)),
+        metric("First Contentful Paint", fcp, "ms", frame(rate("fcp", fcp)), hidden && fcp !== null ? "tab hidden" : null),
+        metric("Largest Contentful Paint", lcp, "ms", frame(rate("lcp", lcp)), lcpE === null ? "unsupported" : hidden && lcp !== null ? "tab hidden" : lcp === null ? "not observed" : null),
+        metric("Cumulative Layout Shift", cls === null ? null : +cls.toFixed(3), "cls", frame(rate("cls", cls)), lsE === null ? "unsupported" : hidden ? "tab hidden" : null),
+        metric("Blocking time after FCP", tbt, "ms", rate("tbt", tbt), tbt === null ? "unsupported" : null),
+        metric(`Longest ${tasks ? "task" : "animation frame"}`, longest, "ms", null, longest === null ? "unsupported" : longest === 0 ? "none ≥ 50 ms" : null),
+        metric("Load", loadT, "ms", null), metric("Requests", res.length, "", null),
+      ],
+      severity: { High: tally("High"), Medium: tally("Medium"), Low: tally("Low") },
+      findings: F.slice(0, limit).map((f) => ({ sev: f.sev, title: f.title, tags: ["Measured", f.cat, f.pty && f.pty !== "Unknown" ? f.pty : null].filter(Boolean), evidence: f.evidence, cause: f.cause, fix: f.fix })),
+      limitations: lim,
+    };
+    if (mode !== "quick") {
+      d.resources = typeList.filter(([, v]) => v.size || v.unknown).map(([type, v]) => ({ type, count: v.n, bytes: v.size, hidden: v.unknown }));
+      d.api = R.filter((x) => x.k === "API").sort((a, b) => b.r.duration - a.r.duration).slice(0, 8).map((x) => ({ name: short(x.r.name) ?? "(name omitted)", ms: round(x.r.duration), wait: x.wait === null ? null : round(x.wait) }));
+    }
+    if (mode === "deep") {
+      d.waterfall = [...R].sort((a, b) => a.r.startTime - b.r.startTime).slice(0, 25).map((x) => ({ name: short(x.r.name) ?? "(name omitted)", type: x.k, start: round(Math.max(0, x.r.startTime - act)), end: round(Math.max(0, x.r.responseEnd - act)) }));
+      d.cpu = scripts.slice(0, 10).map((x) => ({ name: `${x.src ?? "(name omitted)"}${x.fn ? ` ${x.fn}()` : ""}`, ms: round(x.d), party: x.p }));
+      d.cpuLabel = "Script time in long animation frames (not a CPU profile)";
+      d.memory = heap === null ? null : [{ label: "JS heap (Chrome estimate)", bytes: heap }];
+      d.run = JSON.parse(JSON.stringify(run, (k, v) => (typeof v === "number" ? +v.toFixed(k === "cls" ? 3 : 0) : v)));
+    }
+    return d;
+  }
+
   // ---- report ----
   const brand = navigator.userAgentData?.brands?.find((b) => /Chrome|Chromium|Edge/.test(b.brand));
   const L = [`## ⚡ Performance Investigator — ${mode[0].toUpperCase() + mode.slice(1)} Scan`, `\`${location.origin}${location.pathname}\` · browser Performance API, current tab (not a trace) · 1 navigation${brand ? ` · ${brand.brand} ${brand.version}` : ""} · v${V}`, "", "### Performance overview", "| Metric | Value | Rating |", "|---|---|---|"];
@@ -160,8 +206,6 @@
     if (mode === "deep" && scripts.length) L.push("", "| Script in long frames | Party | Invoker | Duration |", "|---|---|---|---|", ...scripts.slice(0, 10).map((s) => `| ${s.src ?? "(name omitted)"}${s.fn ? ` ${s.fn}()` : ""} | ${s.p} | ${s.inv ?? "n/a"} | ${fmt(s.d)} |`));
   }
 
-  const cats = {}; for (const f of F) (cats[f.cat] ||= { High: 0, Medium: 0, Low: 0 })[f.sev]++;
-  const tally = (s) => F.filter((f) => f.sev === s).length;
   L.push("", "### Issues breakdown");
   if (!F.length) L.push("No issues crossed the thresholds in this scan.");
   else if (mode === "quick") L.push(`${F.length} issue${F.length > 1 ? "s" : ""}: 🔴 High ${tally("High")} · 🟡 Medium ${tally("Medium")} · ⚪ Low ${tally("Low")} — ${Object.entries(cats).map(([k, v]) => `${k} ${v.High + v.Medium + v.Low}`).join(" · ")}`);
@@ -170,14 +214,7 @@
     L.push("", `### ${mode === "quick" ? "Top findings" : "Findings"} (${Math.min(limit, F.length)} of ${F.length})`);
     F.slice(0, limit).forEach((f, i) => L.push(`**${i + 1}. ${f.title}** \`${f.sev}\` \`Measured\` \`${f.cat}\`${f.pty && f.pty !== "Unknown" ? ` \`${f.pty}\`` : ""}`, `- Evidence: ${f.evidence}`, `- Likely cause \`Suspected\`: ${f.cause}`, `- Fix: ${f.fix}`, ""));
   }
-  const lim = ["Single navigation in this browser: lab data, not field (CrUX) data; extensions, warm cache and device load may apply. INP not measured."];
-  if (hidden) lim.push("The tab was hidden during load (background tab): paint, layout-shift and frame metrics are unreliable and were not rated. Rerun in a foreground tab.");
-  if (hiddenSz) lim.push(`${hiddenSz} cross-origin response${hiddenSz === 1 ? "" : "s"} hide${hiddenSz === 1 ? "s" : ""} size and server timing (no Timing-Allow-Origin).`);
-  if (!names) lim.push("Resource names omitted on request.");
-  const miss = [lcpE === null && "LCP", lsE === null && "CLS", ltE === null && "long tasks", loafE === null && "long animation frames", heap === null && "JS heap", !rbSupported && "render-blocking status"].filter(Boolean);
-  if (miss.length) lim.push(`Not supported by this browser: ${miss.join(", ")}.`);
-  lim.push("No CPU profile: attribution is limited to script URLs. Heap size alone is not evidence of a leak.");
   L.push(...(L.at(-1) === "" ? [] : [""]), "### Limitations", ...lim.map((x) => `- ${x}`), "", "---", "Powered by Poonel — https://www.poonel.app");
-  if (mode === "deep") L.push(`<!-- pi-run ${JSON.stringify({ ttfb, fcp, lcp, cls, tbt, longest, requests: res.length, warm }, (k, v) => typeof v === "number" ? +v.toFixed(k === "cls" ? 3 : 0) : v)} -->`);
+  if (mode === "deep") L.push(`<!-- pi-run ${JSON.stringify(run, (k, v) => typeof v === "number" ? +v.toFixed(k === "cls" ? 3 : 0) : v)} -->`);
   return L.flatMap((l) => l.split("\n")).map((l) => (l.length > 990 ? `${l.slice(0, 989)}…` : l));
 })("quick")

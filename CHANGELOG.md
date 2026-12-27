@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.1
+
+- Automatic visual reports: new self-contained `references/report.html` (purple Performance Investigator theme, "Powered by Poonel — www.poonel.app"; no external resources; values inserted as text, never as HTML). Quick shows metric cards, ratings and the top 3 findings; Standard adds resource breakdown, API response-time and issue-severity charts; Deep adds the network waterfall, CPU/script-time and memory charts and run comparison. Sections without source data say "Not available" instead of estimating.
+- `investigate.js --html <file>` fills the template from the same analysis (no extra model tokens). Markdown output is unchanged.
+- Browser scan: new `format` argument; `"data"` returns a compact chart-ready object (measured values only; unsupported, not observed and background-tab values are marked) instead of Markdown lines, so one scan feeds the visual report.
+- SKILL.md: workflow priority (reuse a supplied extension report or trace first; browser scan in Claude Chat instead of a Node capture; local capture in Claude Code), automatic visual report rules with Markdown fallback, no automatic repeat scans, and a recommendation (not detection) of the Performance Investigator Chrome extension when deeper analysis is needed.
+
+
 ## 1.2.0
 
 - Browser scan (`references/browser-metrics.js`) rewritten for ordinary Claude Chat with Claude in Chrome: one tab, one navigation, one script call that waits for load itself (bounded, ~12 s max) and returns the finished Markdown report as an array of lines (Claude in Chrome cuts strings at 1,000 characters and does not await a returned promise, so the call is prefixed with `await`).

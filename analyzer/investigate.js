@@ -3,12 +3,12 @@
 // Inputs: Chrome traces (.json/.json.gz), exported Performance Investigator reports, or a live URL.
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { realpathSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { analyzeTrace, sanitizeReport, serializeReport } from "./report-adapter.js";
 
-export const VERSION = "1.2.0";
+export const VERSION = "1.2.1";
 
 const USAGE = `Usage:
   node investigate.js <trace.json|trace.json.gz|report.json> [more inputs...] [options]
@@ -20,6 +20,7 @@ Options:
   --scenario page-load|user-interaction
   --target-url <url>           Page URL to anchor navigation markers in a trace.
   --out <report.json>          Write the full sanitized, importable report (trace input or live only).
+  --html <report.html>         Also write a self-contained visual report (references/report.html filled with this data).
   --keep-trace <dir>           Keep captured live traces in <dir> (default: deleted after analysis).
   --runs <n>                   Override live run count (1-5).
   --chrome <path>              Chrome/Chromium executable for live capture.`;
@@ -36,7 +37,7 @@ const MAX_STR = 400;
 
 function parseArgs(argv) {
   const o = { inputs: [], mode: "standard", format: "md", scenario: "page-load" };
-  const takes = ["--mode", "--format", "--scenario", "--target-url", "--out", "-o", "--url", "--keep-trace", "--runs", "--chrome"];
+  const takes = ["--html", "--mode", "--format", "--scenario", "--target-url", "--out", "-o", "--url", "--keep-trace", "--runs", "--chrome"];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "-h" || a === "--help") return null;
@@ -341,9 +342,8 @@ export function renderMarkdown(o) {
     const ev = i.evidence[0];
     const party = PARTY[i.attribution];
     lines.push(`**${n + 1}. ${i.title}** ${[sev(i), imported ? "Imported" : "Measured", cat(i), party].filter(Boolean).map(tag).join(" ")}${i.seenInRuns ? ` · seen in ${i.seenInRuns}/${o.runs.length} runs` : ""}`);
-    const where = loc(i.source);
-    const val = ev && ev.value !== null ? `${ev.metric}: ${ev.value}${unit(ev.unit)}${ev.threshold !== null ? ` (threshold ${ev.threshold}${unit(ev.unit)})` : ""}` : null;
-    if (val || where) lines.push(`- Evidence: ${[val, where].filter(Boolean).join(" · ")}`);
+    const evText = evidenceText(i);
+    if (evText) lines.push(`- Evidence: ${evText}`);
     if (i.explanation) lines.push(`- ${i.explanation}`);
     i.observed.forEach((x) => lines.push(`- Evidence: ${x}`));
     for (const e of i.evidence) {
@@ -375,6 +375,57 @@ export function renderMarkdown(o) {
   return lines.join("\n");
 }
 
+// ---------- visual report data (consumed by references/report.html) ----------
+
+const RATE_KEY = { good: "good", "needs-improvement": "ni", poor: "poor" };
+const evidenceText = (i) => {
+  const ev = i.evidence[0];
+  const val = ev && ev.value !== null ? `${ev.metric}: ${ev.value}${unit(ev.unit)}${ev.threshold !== null ? ` (threshold ${ev.threshold}${unit(ev.unit)})` : ""}` : null;
+  return [val, loc(i.source)].filter(Boolean).join(" · ") || null;
+};
+
+/** Chart-ready data built only from measured values in the synthesized output; absent data stays absent. */
+export function visualData(o) {
+  const m = o.metrics, imported = /\((report|report-summary)\)$/.test(o.input);
+  const sev = (i) => cap(i.severity);
+  const severity = {};
+  for (const i of o.issues) severity[sev(i)] = (severity[sev(i)] ?? 0) + 1;
+  const frames = new Map();
+  for (const i of o.issues) for (const e of i.evidence) for (const f of e.frames) {
+    if (f.selfMs === null || f.fn === "(program)" || f.fn === "(idle)") continue;
+    const k = `${f.fn} ${f.url ?? ""}`;
+    if (!frames.has(k) || frames.get(k).ms < f.selfMs) frames.set(k, { name: `${f.fn}${f.url ? ` ${f.url.split("/").pop()}` : ""}`, ms: f.selfMs, party: PARTY[f.attribution] ?? null });
+  }
+  const mem = o.memory && o.memory.status === "available" ? [["Heap at start", o.memory.startHeapUsedBytes], ["Heap peak", o.memory.peakHeapUsedBytes], ["Heap at end", o.memory.endHeapUsedBytes]].filter(([, b]) => typeof b === "number").map(([label, bytes]) => ({ label, bytes })) : null;
+  const d = {
+    tool: o.tool, mode: o.mode, source: o.input, url: o.url,
+    metrics: [
+      { label: "Largest Contentful Paint", v: m.lcpMs, u: "ms", r: RATE_KEY[m.ratings.lcp] ?? null },
+      { label: "First Contentful Paint", v: m.fcpMs, u: "ms", r: RATE_KEY[m.ratings.fcp] ?? null },
+      { label: "Cumulative Layout Shift", v: m.cls, u: "cls", r: RATE_KEY[m.ratings.cls] ?? null },
+      { label: "Load", v: m.loadMs, u: "ms", r: null },
+      { label: "Longest task", v: m.longestTaskMs, u: "ms", r: null, note: m.longestTaskMs === null && o.hasTaskData ? "none ≥ 50 ms" : undefined },
+      ...(o.network ? [{ label: "Requests", v: o.network.requests, u: "", r: null }, { label: "Transferred", v: o.network.transferBytes, u: "B", r: null }] : []),
+    ],
+    severity,
+    findings: o.issues.map((i) => ({ sev: sev(i), title: i.title, tags: [imported ? "Imported" : "Measured", CATEGORY[i.category] ?? "Other", PARTY[i.attribution]].filter(Boolean), evidence: evidenceText(i), cause: i.causes[0] ?? null, fix: i.actions[0] ?? null })),
+    limitations: o.limitations,
+  };
+  if (o.mode === "deep") {
+    d.cpu = [...frames.values()].sort((a, b) => b.ms - a.ms).slice(0, 10);
+    d.cpuLabel = "CPU self time (trace CPU profile)";
+    d.memory = mem;
+    if (o.runs) d.runs = o.runs.map((x) => ({ label: x.label, lcp: x.lcpMs, fcp: x.fcpMs, cls: x.cls, load: x.loadMs, longest: x.longestTaskMs }));
+  }
+  return d;
+}
+
+export async function writeHtml(o, path) {
+  const tpl = await readFile(join(dirname(fileURLToPath(import.meta.url)), "..", "references", "report.html"), "utf8");
+  const json = JSON.stringify(visualData(o)).replace(/</g, "\\u003c");
+  await writeFile(path, tpl.replace(">__PI_DATA__<", () => `>${json}<`), "utf8");
+}
+
 // ---------- CLI ----------
 
 async function main() {
@@ -392,8 +443,13 @@ async function main() {
     out.reportFile = resolve(opts.out);
     if (opts.outNote) out.limitations.push(opts.outNote);
   }
+  if (opts.html) {
+    if (opts.inputs.some((p) => resolve(p) === resolve(opts.html))) throw new Error("--html must differ from the input path.");
+    await writeHtml(out, resolve(opts.html));
+    out.htmlFile = resolve(opts.html);
+  }
   out.analysisMs = Math.round(performance.now() - t0);
-  console.log(opts.format === "json" ? JSON.stringify(out) : `${renderMarkdown(out)}\n\n_Analyzed in ${out.analysisMs} ms${out.reportFile ? ` · full report: ${out.reportFile}` : ""}_`);
+  console.log(opts.format === "json" ? JSON.stringify(out) : `${renderMarkdown(out)}\n\n_Analyzed in ${out.analysisMs} ms${out.reportFile ? ` · full report: ${out.reportFile}` : ""}${out.htmlFile ? ` · visual report: ${out.htmlFile}` : ""}_`);
 }
 
 function isMain() {

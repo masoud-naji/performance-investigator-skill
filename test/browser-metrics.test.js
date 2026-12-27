@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, dirname, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { withPage } from "../analyzer/capture.js";
@@ -19,8 +20,11 @@ function serve(handler) {
   const s = createServer(handler);
   return new Promise((r) => s.listen(0, "127.0.0.1", () => r(s)));
 }
+const evaluate = (c, args) =>
+  c.send("Runtime.evaluate", { expression: snippet.replace(/\)\("quick"\)\s*$/, `)(${args})`), awaitPromise: true, returnByValue: true }, c.sessionId);
+const scanData = (c, mode) => evaluate(c, `${JSON.stringify(mode)}, true, "data"`).then((r) => r.result.value);
 const scan = (c, mode, names = true) =>
-  c.send("Runtime.evaluate", { expression: snippet.replace(/\)\("quick"\)\s*$/, `)(${JSON.stringify(mode)}, ${names})`), awaitPromise: true, returnByValue: true }, c.sessionId)
+  evaluate(c, `${JSON.stringify(mode)}, ${names}`)
     .then((r) => {
       if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails));
       const lines = r.result.value;
@@ -66,6 +70,31 @@ test("browser scan: findings, attribution, modes, cache and name omission", { sk
       assert.match(std, /slow backend response \(server wait/);
       assert.match(std, /Third-party scripts ran for \d+ ms/);
       assert.match(std, /```\n(\w+ +[█░]+ .+\n)+```/);
+
+      const qd = await scanData(c, "quick");
+      assert.equal(qd.mode, "quick");
+      assert.ok(qd.findings.length === 3 && qd.findings.every((f) => f.tags[0] === "Measured" && f.cause && f.fix));
+      assert.equal(qd.metrics.find((m) => m.label === "Cumulative Layout Shift").r, "ni");
+      assert.equal(qd.resources, undefined, "quick data stays lightweight");
+      const sd = await scanData(c, "standard");
+      assert.ok(sd.resources.some((r) => r.type === "JS" && r.hidden === 1));
+      const api = sd.api.find((a) => a.name === "/…/slow");
+      assert.ok(api.ms >= 1000 && api.wait >= 1000);
+      const dd = await scanData(c, "deep");
+      assert.ok(dd.waterfall.length >= 5 && dd.waterfall.every((w) => w.end >= w.start));
+      assert.ok(dd.cpu.some((x) => x.party === "Third-party") && /not a CPU profile/.test(dd.cpuLabel));
+      assert.ok(JSON.stringify(dd).length < 8000 && !/\?/.test(JSON.stringify(dd.waterfall)));
+      // Render the visual template with the deep data.
+      const dir = mkdtempSync(join(tmpdir(), "pi-html-"));
+      const page = join(dir, "r.html");
+      writeFileSync(page, readFileSync(join(root, "references", "report.html"), "utf8").replace(">__PI_DATA__<", () => `>${JSON.stringify(dd).replace(/</g, "\\u003c")}<`));
+      await c.send("Page.navigate", { url: `file://${page}` }, c.sessionId);
+      await new Promise((r) => setTimeout(r, 500));
+      const text = (await c.send("Runtime.evaluate", { expression: "document.getElementById('app').innerText", returnByValue: true }, c.sessionId)).result.value;
+      rmSync(dir, { recursive: true, force: true });
+      for (const h of ["Performance overview", "Issue severity distribution", "Resource breakdown", "API response times", "Network waterfall", "Script time in long animation frames", "Memory", "Findings", "Powered by Poonel"]) assert.ok(text.includes(h), `report missing ${h}`);
+      assert.doesNotMatch(text, /Not available: this source has no per-request/);
+      await go();
 
       const anon = await scan(c, "quick", false);
       assert.doesNotMatch(anon, /heavy\.js|tag\.js|\/…\//);

@@ -79,6 +79,20 @@ test("exported reports and adapter summaries are accepted and labeled", () => {
   assert.ok(fromSummary.limitations.some((l) => /Compact summary/.test(l)));
 });
 
+test("--html writes a self-contained visual report from measured data", () => {
+  const out = join(tmp, "deep.html");
+  assert.equal(run(fixture, "--mode", "deep", "--html", out).code, 0);
+  const html = readFileSync(out, "utf8");
+  assert.doesNotMatch(html, />__PI_DATA__</);
+  const data = JSON.parse(html.match(/<script id="pi-data" type="application\/json">(.*?)<\/script>/s)[1]);
+  assert.equal(data.mode, "deep");
+  assert.equal(data.metrics.find((m) => m.label === "Cumulative Layout Shift").r, "ni");
+  assert.equal(data.cpu[0].name, "busy heavy.js");
+  assert.equal(data.resources, undefined, "traces have no per-request data; none is invented");
+  assert.match(html, /Powered by Poonel/);
+  assert.doesNotMatch(html, /https?:\/\/(?!www\.w3\.org|www\.poonel\.app|127\.0\.0\.1)/, "no external resources");
+});
+
 test("sensitive URL parameters are redacted", () => {
   const text = gunzipSync(readFileSync(fixture)).toString("utf8").replaceAll("heavy.js", "heavy.js?access_token=SECRET123");
   const p = join(tmp, "secret.trace.json");
