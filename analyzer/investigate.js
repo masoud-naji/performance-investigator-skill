@@ -8,7 +8,7 @@ import { gunzipSync } from "node:zlib";
 import { pathToFileURL } from "node:url";
 import { analyzeTrace, sanitizeReport, serializeReport } from "./report-adapter.js";
 
-export const VERSION = "1.1.0";
+export const VERSION = "1.2.0";
 
 const USAGE = `Usage:
   node investigate.js <trace.json|trace.json.gz|report.json> [more inputs...] [options]
@@ -25,7 +25,7 @@ Options:
   --chrome <path>              Chrome/Chromium executable for live capture.`;
 
 const MODES = {
-  quick: { maxIssues: 3, evidence: 1, causes: 0, actions: 1, frames: 0, runs: 1, settle: 1000, timeout: 30000 },
+  quick: { maxIssues: 3, evidence: 1, causes: 1, actions: 1, frames: 0, runs: 1, settle: 1000, timeout: 30000 },
   standard: { maxIssues: 8, evidence: 3, causes: 2, actions: 3, frames: 3, runs: 1, settle: 3000, timeout: 45000 },
   deep: { maxIssues: Infinity, evidence: Infinity, causes: Infinity, actions: Infinity, frames: 10, runs: 3, settle: 3000, timeout: 60000 },
 };
@@ -295,52 +295,83 @@ const ms = (v) => (v === null || v === undefined ? "n/a" : v >= 1000 ? `${(v / 1
 const loc = (s) => (s && s.file ? `${s.file}${s.line !== null ? `:${s.line}` : ""}${s.col !== null ? `:${s.col}` : ""}${s.fn ? ` (${s.fn})` : ""}${s.mapped ? " [source-mapped]" : ""}` : null);
 const frameLoc = (f) => `${f.fn} ${f.url ? `${f.url}${f.line !== null && f.line >= 0 ? `:${f.line + 1}` : ""}` : "(native)"}`;
 
+const BADGE = { good: "🟢 Good", "needs-improvement": "🟡 Needs improvement", poor: "🔴 Poor" };
+const CATEGORY = { "js-execution": "JS Execution", "layout-shift": "Layout Shift", network: "Network/API", memory: "Memory", "third-party": "Third-party", application: "Application", "browser-extension": "Browser extension", "browser-internal": "Browser", unknown: "Other" };
+const PARTY = { "your-code": "First-party", "third-party": "Third-party", "browser-extension": "Browser extension", "browser-internal": "Browser" };
+const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+const tag = (x) => `\`${x}\``;
+const LEVEL = { Critical: "🔴 Critical", High: "🔴 High", Medium: "🟡 Medium", Low: "⚪ Low" };
+export const FOOTER = "Powered by Poonel — https://www.poonel.app";
+
 export function renderMarkdown(o) {
   const m = o.metrics;
-  const R = (k) => (m.ratings[k] ? ` (${m.ratings[k]})` : "");
+  const imported = /\((report|report-summary)\)$/.test(o.input) || o.limitations.some((x) => x.startsWith("Imported report"));
   const lines = [
-    `## Performance Investigator — ${o.mode} mode`,
-    `Input: ${o.input}${o.url ? ` · URL: ${o.url}` : ""}${o.scenario ? ` · ${o.scenario}` : ""}`,
+    `## ⚡ Performance Investigator — ${cap(o.mode)}`,
+    `${o.url ? `\`${o.url}\` · ` : ""}${o.input}${o.scenario ? ` · ${o.scenario}` : ""} · ${o.tool}`,
     "",
-    `**Metrics${o.runs ? " (median)" : ""}:** LCP ${ms(m.lcpMs)}${R("lcp")} · FCP ${ms(m.fcpMs)}${R("fcp")} · CLS ${m.cls === null ? "n/a" : m.cls.toFixed(3)}${R("cls")} · Load ${ms(m.loadMs)} · Longest task ${m.longestTaskMs === null && o.hasTaskData ? "< 50 ms" : ms(m.longestTaskMs)}`,
+    `### Performance overview${o.runs ? " (median)" : ""}`,
+    "| Metric | Value | Rating |",
+    "|---|---|---|",
+    `| Largest Contentful Paint | ${ms(m.lcpMs)} | ${BADGE[m.ratings.lcp] ?? "—"} |`,
+    `| First Contentful Paint | ${ms(m.fcpMs)} | ${BADGE[m.ratings.fcp] ?? "—"} |`,
+    `| Cumulative Layout Shift | ${m.cls === null ? "n/a" : m.cls.toFixed(3)} | ${BADGE[m.ratings.cls] ?? "—"} |`,
+    `| Load | ${ms(m.loadMs)} | — |`,
+    `| Longest task | ${m.longestTaskMs === null && o.hasTaskData ? "< 50 ms" : ms(m.longestTaskMs)} | — |`,
   ];
-  if (o.network) lines.push(`**Network:** ${o.network.requests ?? "n/a"} requests · ${o.network.transferBytes ?? "n/a"} B transferred · slowest ${ms(o.network.slowestRequestMs)}`);
-  if (o.framework) lines.push(`**Framework:** ${o.framework.name} (${o.framework.confidence} confidence)`);
-  lines.push("", `### Findings (${o.issueCount.shown} of ${o.issueCount.total})`);
+  const signals = [];
+  if (o.network) signals.push(`- **Network:** ${o.network.requests ?? "n/a"} requests · ${o.network.transferBytes === null ? "n/a" : `${Math.round(o.network.transferBytes / 1024)} KB`} transferred · slowest ${ms(o.network.slowestRequestMs)}`);
+  if (o.framework) signals.push(`- **Framework:** ${o.framework.name} (${o.framework.confidence} confidence)`);
+  if (o.mode === "deep" && o.features) signals.push(`- **Trace features:** screenshots ${o.features.screenshotCount ?? 0} · CPU samples ${o.features.cpuProfileSampleCount ?? 0} · interactions ${o.features.interactionCount ?? 0} · duration ${ms(o.traceDurationMs)}`);
+  if (signals.length) lines.push("", "### Performance signals", ...signals);
+
+  const sev = (i) => cap(i.severity);
+  const cat = (i) => CATEGORY[i.category] ?? (i.category ? cap(i.category) : "Other");
+  const counts = {};
+  for (const i of o.issues) (counts[cat(i)] ||= {})[sev(i)] = (counts[cat(i)][sev(i)] ?? 0) + 1;
+  const levels = ["Critical", "High", "Medium", "Low"].filter((l) => o.issues.some((i) => sev(i) === l) || l !== "Critical");
+  lines.push("", "### Issues breakdown");
   if (!o.issues.length) lines.push("No issues exceeded the analyzer's thresholds.");
+  else if (o.mode === "quick") lines.push(`${o.issueCount.total} issue${o.issueCount.total === 1 ? "" : "s"}: ${levels.map((l) => `${LEVEL[l]} ${o.issues.filter((i) => sev(i) === l).length}`).join(" · ")} — ${Object.entries(counts).map(([k, v]) => `${k} ${Object.values(v).reduce((a, b) => a + b, 0)}`).join(" · ")}${o.issueCount.total > o.issueCount.shown ? ` (top ${o.issueCount.shown} shown)` : ""}`);
+  else lines.push(`| Category | ${levels.map((l) => LEVEL[l]).join(" | ")} |`, `|---|${levels.map(() => "---|").join("")}`, ...Object.entries(counts).map(([k, v]) => `| ${k} | ${levels.map((l) => v[l] ?? 0).join(" | ")} |`));
+
+  if (o.issues.length) lines.push("", `### ${o.mode === "quick" ? "Top findings" : "Findings"} (${o.issueCount.shown} of ${o.issueCount.total})`);
   const advice = new Map();
   o.issues.forEach((i, n) => {
     const ev = i.evidence[0];
-    const val = ev && ev.value !== null ? ` — ${ev.metric}: ${ev.value}${unit(ev.unit)}${ev.threshold !== null ? ` (threshold ${ev.threshold}${unit(ev.unit)})` : ""}` : "";
-    lines.push(`${n + 1}. **[${i.severity}] ${i.title}**${val}${i.seenInRuns ? ` · seen in ${i.seenInRuns}/${o.runs.length} runs` : ""}`);
+    const party = PARTY[i.attribution];
+    lines.push(`**${n + 1}. ${i.title}** ${[sev(i), imported ? "Imported" : "Measured", cat(i), party].filter(Boolean).map(tag).join(" ")}${i.seenInRuns ? ` · seen in ${i.seenInRuns}/${o.runs.length} runs` : ""}`);
     const where = loc(i.source);
-    if (where || i.attribution) lines.push(`   - Source: ${where ?? "unknown"}${i.attribution ? ` · attribution: ${i.attribution}` : ""}`);
-    if (i.explanation) lines.push(`   - ${i.explanation}`);
-    i.observed.forEach((x) => lines.push(`   - Evidence: ${x}`));
+    const val = ev && ev.value !== null ? `${ev.metric}: ${ev.value}${unit(ev.unit)}${ev.threshold !== null ? ` (threshold ${ev.threshold}${unit(ev.unit)})` : ""}` : null;
+    if (val || where) lines.push(`- Evidence: ${[val, where].filter(Boolean).join(" · ")}`);
+    if (i.explanation) lines.push(`- ${i.explanation}`);
+    i.observed.forEach((x) => lines.push(`- Evidence: ${x}`));
     for (const e of i.evidence) {
-      if (o.mode === "deep" && e !== ev && e.value !== null) lines.push(`   - ${e.metric}: ${e.value}${unit(e.unit)}${e.threshold !== null ? ` (threshold ${e.threshold}${unit(e.unit)})` : ""}`);
-      e.frames.forEach((f) => lines.push(`   - CPU: ${frameLoc(f)} — self ${ms(f.selfMs)}${f.attribution ? `, ${f.attribution}` : ""}`));
+      if (o.mode === "deep" && e !== ev && e.value !== null) lines.push(`- ${e.metric}: ${e.value}${unit(e.unit)}${e.threshold !== null ? ` (threshold ${e.threshold}${unit(e.unit)})` : ""}`);
+      e.frames.forEach((f) => lines.push(`- CPU: ${frameLoc(f)} — self ${ms(f.selfMs)}${PARTY[f.attribution] ? `, ${PARTY[f.attribution]}` : ""}`));
     }
     const key = JSON.stringify([i.causes, i.actions]);
-    if (advice.has(key) && (i.causes.length || i.actions.length)) return lines.push(`   - Likely causes and fixes: same as #${advice.get(key)}`);
-    advice.set(key, n + 1);
-    i.causes.forEach((x) => lines.push(`   - Likely cause: ${x}`));
-    i.actions.forEach((x) => lines.push(`   - Fix: ${x}`));
+    if (advice.has(key) && (i.causes.length || i.actions.length)) lines.push(`- Likely cause and fix: same as #${advice.get(key)}`);
+    else {
+      advice.set(key, n + 1);
+      i.causes.forEach((x) => lines.push(`- Likely cause ${tag("Suspected")}: ${x}`));
+      i.actions.forEach((x) => lines.push(`- Fix: ${x}`));
+    }
+    lines.push("");
   });
   if (o.runs) {
-    lines.push("", "### Runs", "| run | LCP | FCP | CLS | load | longest task |", "|---|---|---|---|---|---|");
+    lines.push("### Runs", "| run | LCP | FCP | CLS | load | longest task |", "|---|---|---|---|---|---|");
     o.runs.forEach((x) => lines.push(`| ${x.label}${x.label === o.representativeRun ? " *" : ""} | ${ms(x.lcpMs)} | ${ms(x.fcpMs)} | ${x.cls === null ? "n/a" : x.cls.toFixed(3)} | ${ms(x.loadMs)} | ${ms(x.longestTaskMs)} |`));
-    lines.push("\\* representative run (median LCP) used for findings.");
+    lines.push("\\* representative run (median LCP) used for findings.", "");
   }
-  if (o.mode === "deep") {
-    if (o.memory && o.memory.status) {
-      const mm = o.memory;
-      lines.push("", `### Memory (${mm.status})`, `Heap ${mm.startHeapUsedBytes ?? "n/a"} → ${mm.endHeapUsedBytes ?? "n/a"} B (peak ${mm.peakHeapUsedBytes ?? "n/a"}) · DOM nodes ${mm.startDomNodeCount ?? "n/a"} → ${mm.endDomNodeCount ?? "n/a"} · GCs ${mm.garbageCollectionCount ?? "n/a"}`);
-      (mm.findings ?? []).forEach((f) => lines.push(`- ${typeof f === "string" ? f : str(f.title ?? f.summary ?? JSON.stringify(f))}`));
-    }
-    if (o.features) lines.push("", `**Trace features:** screenshots ${o.features.screenshotCount ?? 0} · CPU samples ${o.features.cpuProfileSampleCount ?? 0} · interactions ${o.features.interactionCount ?? 0} · duration ${ms(o.traceDurationMs)}`);
+  if (o.mode === "deep" && o.memory && o.memory.status) {
+    const mm = o.memory;
+    lines.push(`### Memory (${mm.status})`, `Heap ${mm.startHeapUsedBytes ?? "n/a"} → ${mm.endHeapUsedBytes ?? "n/a"} B (peak ${mm.peakHeapUsedBytes ?? "n/a"}) · DOM nodes ${mm.startDomNodeCount ?? "n/a"} → ${mm.endDomNodeCount ?? "n/a"} · GCs ${mm.garbageCollectionCount ?? "n/a"}`);
+    (mm.findings ?? []).forEach((f) => lines.push(`- ${typeof f === "string" ? f : str(f.title ?? f.summary ?? JSON.stringify(f))}`));
+    lines.push("Heap growth alone is not evidence of a leak.", "");
   }
-  lines.push("", "### Limitations", ...o.limitations.map((x) => `- ${x}`));
+  if (lines.at(-1) !== "") lines.push("");
+  lines.push("### Limitations", ...o.limitations.map((x) => `- ${x}`), "", "---", FOOTER);
   return lines.join("\n");
 }
 

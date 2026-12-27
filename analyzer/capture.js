@@ -100,19 +100,18 @@ function cdp(ws) {
   };
 }
 
-/** Capture one cold page-load trace. Returns { trace, durationMs, loadEventFired, elapsedMs }. */
-export async function captureTrace({ url, chrome: chromePath, timeout = 45000, settle = 3000, headed = false }) {
-  const o = { url, chrome: chromePath, timeout, settle, headed };
-  const u = new URL(url);
-  if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error("Only http(s) URLs are supported.");
+/**
+ * Launch Chrome with a fresh temporary profile, open one blank tab and run fn({ send, on, sessionId, deadline }).
+ * The cache is disabled; the profile is deleted afterwards.
+ */
+export async function withPage({ chrome: chromePath, timeout = 45000, headed = false } = {}, fn) {
   if (typeof WebSocket === "undefined") throw new Error("Node.js 22+ is required (global WebSocket).");
-  const exe = o.chrome || CHROME_CANDIDATES.find((p) => existsSync(p));
+  const exe = chromePath || CHROME_CANDIDATES.find((p) => existsSync(p));
   if (!exe || !existsSync(exe)) throw new Error(exe ? `Chrome not found at ${exe}.` : "No Chrome/Chromium found. Pass --chrome <path> or set CHROME_PATH.");
-
-  const deadline = Date.now() + o.timeout;
+  const deadline = Date.now() + timeout;
   const profile = await mkdtemp(join(tmpdir(), "pi-capture-"));
   const chrome = spawn(exe, [
-    ...(o.headed ? [] : ["--headless=new"]),
+    ...(headed ? [] : ["--headless=new"]),
     "--remote-debugging-port=0",
     `--user-data-dir=${profile}`,
     "--no-first-run", "--no-default-browser-check", "--disable-extensions",
@@ -121,12 +120,29 @@ export async function captureTrace({ url, chrome: chromePath, timeout = 45000, s
     "--window-size=1350,940", "about:blank",
   ], { stdio: "ignore" });
   chrome.on("error", (e) => (chrome.spawnError = e));
-
-  const started = Date.now();
   try {
     const ws = new WebSocket(await waitForPort(profile, chrome, deadline));
     await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error("CDP connection failed.")); });
     const c = cdp(ws);
+    const { targetId } = await c.send("Target.createTarget", { url: "about:blank" });
+    const { sessionId } = await c.send("Target.attachToTarget", { targetId, flatten: true });
+    await c.send("Page.enable", {}, sessionId);
+    await c.send("Network.enable", {}, sessionId);
+    await c.send("Network.setCacheDisabled", { cacheDisabled: true }, sessionId);
+    try { return await fn({ ...c, sessionId, deadline }); } finally { ws.close(); }
+  } finally {
+    chrome.kill();
+    await new Promise((r) => (chrome.exitCode !== null || chrome.spawnError ? r() : (chrome.once("exit", r), setTimeout(r, 5000).unref())));
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+  }
+}
+
+/** Capture one cold page-load trace. Returns { trace, durationMs, loadEventFired, elapsedMs }. */
+export async function captureTrace({ url, chrome, timeout = 45000, settle = 3000, headed = false }) {
+  const u = new URL(url);
+  if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error("Only http(s) URLs are supported.");
+  const started = Date.now();
+  return withPage({ chrome, timeout, headed }, async (c) => {
     const events = [];
     let traceDone, loadFired;
     const traceComplete = new Promise((r) => (traceDone = r));
@@ -136,36 +152,25 @@ export async function captureTrace({ url, chrome: chromePath, timeout = 45000, s
       else if (m.method === "Tracing.tracingComplete") traceDone();
       else if (m.method === "Page.loadEventFired") loadFired();
     });
-    const { targetId } = await c.send("Target.createTarget", { url: "about:blank" });
-    const { sessionId } = await c.send("Target.attachToTarget", { targetId, flatten: true });
-    await c.send("Page.enable", {}, sessionId);
-    await c.send("Network.enable", {}, sessionId);
-    await c.send("Network.setCacheDisabled", { cacheDisabled: true }, sessionId);
     await c.send("Tracing.start", {
       transferMode: "ReportEvents",
       traceConfig: { recordMode: "recordAsMuchAsPossible", includedCategories: CATEGORIES.filter((x) => x !== "-*"), excludedCategories: ["*"] },
     });
     const navAt = Date.now();
-    const nav = await c.send("Page.navigate", { url: o.url }, sessionId);
+    const nav = await c.send("Page.navigate", { url }, c.sessionId);
     if (nav.errorText) throw new Error(`Navigation failed: ${nav.errorText}`);
-    const remaining = Math.max(1000, deadline - Date.now() - 5000);
+    const remaining = Math.max(1000, c.deadline - Date.now() - 5000);
     const loadOk = await Promise.race([loaded.then(() => true), new Promise((r) => setTimeout(() => r(false), remaining).unref())]);
-    await new Promise((r) => setTimeout(r, o.settle));
+    await new Promise((r) => setTimeout(r, settle));
     await c.send("Tracing.end");
     await Promise.race([traceComplete, new Promise((_, rej) => setTimeout(() => rej(new Error("Timed out collecting trace.")), 15000).unref())]);
-    ws.close();
-
     const durationMs = Date.now() - navAt;
     const trace = {
       traceEvents: events,
-      metadata: { source: "performance-investigator-capture", captureStart: new Date(navAt).toISOString(), durationMs, url: o.url, loadEventFired: loadOk },
+      metadata: { source: "performance-investigator-capture", captureStart: new Date(navAt).toISOString(), durationMs, url, loadEventFired: loadOk },
     };
     return { trace, events: events.length, durationMs, loadEventFired: loadOk, elapsedMs: Date.now() - started };
-  } finally {
-    chrome.kill();
-    await new Promise((r) => (chrome.exitCode !== null || chrome.spawnError ? r() : (chrome.once("exit", r), setTimeout(r, 5000).unref())));
-    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
-  }
+  });
 }
 
 async function main() {

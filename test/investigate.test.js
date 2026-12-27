@@ -26,9 +26,14 @@ test("modes produce distinct, bounded output from the same trace", () => {
   const s = run(fixture, "--mode", "standard");
   const d = run(fixture, "--mode", "deep");
   for (const r of [q, s, d]) assert.equal(r.code, 0, r.err);
-  assert.ok(q.out.length < 1500, `quick too large: ${q.out.length}`);
+  assert.ok(q.out.length < 2000, `quick too large: ${q.out.length}`);
   assert.ok(q.out.length < s.out.length && s.out.length < d.out.length);
-  assert.doesNotMatch(q.out, /Likely cause|CPU:/);
+  assert.doesNotMatch(q.out, /CPU:/);
+  assert.match(q.out, /`High` `Measured` `JS Execution` `First-party`/);
+  assert.match(q.out, /Likely cause `Suspected`/);
+  assert.match(q.out, /\| Cumulative Layout Shift \| 0\.178 \| 🟡 Needs improvement \|/);
+  for (const r of [q, s, d]) assert.match(r.out, /Powered by Poonel — https:\/\/www\.poonel\.app/);
+  assert.match(s.out, /\| Category \| 🔴 High \| 🟡 Medium \| ⚪ Low \|/);
   assert.match(s.out, /Likely cause/);
   assert.match(s.out, /CPU: busy/);
   assert.match(d.out, /### Memory/);
@@ -64,6 +69,7 @@ test("exported reports and adapter summaries are accepted and labeled", () => {
   assert.deepEqual(fromReport.metrics, fromTrace.metrics);
   assert.deepEqual(fromReport.issues.map((i) => i.title), fromTrace.issues.map((i) => i.title));
   assert.match(fromReport.limitations[0], /Imported report/);
+  assert.match(run(reportPath, "--mode", "quick").out, /`Imported`/);
 
   const summaryPath = join(tmp, "summary.json");
   const adapter = spawnSync(process.execPath, [join(root, "analyzer", "report-adapter.js"), fixture], { encoding: "utf8" });

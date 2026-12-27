@@ -1,7 +1,7 @@
 {
   "name": "performance-investigator",
   "displayName": "Performance Investigator",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Evidence-based web performance investigation from Chrome traces, exported reports, or live URLs, with Quick, Standard and Deep modes and a bundled deterministic analyzer.",
   "license": "MIT",
   "author": {
